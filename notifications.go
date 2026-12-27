@@ -12,6 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+
+	"furniture-digest-generator/internal/logger"
 )
 
 type notificationLedgerWriter interface {
@@ -33,11 +35,13 @@ type notificationsQueue struct {
 }
 
 func enqueueDigests(ctx context.Context, ledger notificationLedgerWriter, queue digestSender, digests []userDigest, scheduledAt time.Time) error {
+	logger.Get().Debug("recording notification delivery ledger entries", "count", len(digests))
 	for _, digest := range digests {
 		if err := ledger.RecordNotificationScheduled(ctx, digest.IdempotencyKey, digest.UserID, digest.Type, scheduledAt); err != nil {
 			return fmt.Errorf("record delivery ledger for user %q: %w", digest.UserID, err)
 		}
 	}
+	logger.Get().Debug("recorded notification delivery ledger entries", "count", len(digests))
 	return queue.SendDigests(ctx, digests)
 }
 
@@ -58,6 +62,7 @@ func notificationsQueueARNFromEnv() (arn.ARN, error) {
 }
 
 func newNotificationsQueue(ctx context.Context, queueARN arn.ARN) (*notificationsQueue, error) {
+	logger.Get().Debug("loading AWS configuration for SQS", "region", queueARN.Region)
 	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(queueARN.Region))
 	if err != nil {
 		return nil, fmt.Errorf("load AWS configuration: %w", err)
@@ -66,6 +71,7 @@ func newNotificationsQueue(ctx context.Context, queueARN arn.ARN) (*notification
 }
 
 func newNotificationsQueueWithClient(ctx context.Context, client sqsClient, queueARN arn.ARN) (*notificationsQueue, error) {
+	logger.Get().Info("resolving SQS queue URL")
 	queue, err := client.GetQueueUrl(ctx, &sqs.GetQueueUrlInput{
 		QueueName:              aws.String(queueARN.Resource),
 		QueueOwnerAWSAccountId: aws.String(queueARN.AccountID),
@@ -77,6 +83,7 @@ func newNotificationsQueueWithClient(ctx context.Context, client sqsClient, queu
 		return nil, fmt.Errorf("get SQS queue URL: response did not contain a queue URL")
 	}
 
+	logger.Get().Debug("resolved SQS queue URL")
 	return &notificationsQueue{
 		client:   client,
 		queueURL: *queue.QueueUrl,
@@ -84,6 +91,7 @@ func newNotificationsQueueWithClient(ctx context.Context, client sqsClient, queu
 }
 
 func (q *notificationsQueue) SendDigests(ctx context.Context, digests []userDigest) error {
+	logger.Get().Info("sending digest messages to SQS", "count", len(digests))
 	for _, digest := range digests {
 		message, err := json.Marshal(digest)
 		if err != nil {
@@ -97,5 +105,6 @@ func (q *notificationsQueue) SendDigests(ctx context.Context, digests []userDige
 			return fmt.Errorf("send digest for user %q: %w", digest.UserID, err)
 		}
 	}
+	logger.Get().Info("sent digest messages to SQS", "count", len(digests))
 	return nil
 }

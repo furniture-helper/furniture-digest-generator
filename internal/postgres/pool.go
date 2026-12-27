@@ -13,6 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"furniture-digest-generator/internal/logger"
 )
 
 const connectionMaxLifetime = 14 * time.Minute
@@ -22,6 +24,7 @@ func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 
+	logger.Get().Debug("loading AWS configuration for PostgreSQL")
 	awsConfig, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load AWS configuration: %w", err)
@@ -42,6 +45,7 @@ func NewPoolWithAWSConfig(ctx context.Context, cfg Config, awsConfig aws.Config)
 	if err != nil {
 		return nil, fmt.Errorf("create PostgreSQL connection pool: %w", err)
 	}
+	logger.Get().Info("PostgreSQL connection pool created")
 	return pool, nil
 }
 

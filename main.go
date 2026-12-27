@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"time"
 
 	"github.com/joho/godotenv"
 
+	"furniture-digest-generator/internal/logger"
 	"furniture-digest-generator/internal/postgres"
 )
 
 func main() {
 	if err := run(); err != nil {
-		log.Fatal(err)
+		logger.Get().Error("digest run failed", "error", err)
+		os.Exit(1)
 	}
 }
 
@@ -23,6 +24,10 @@ func run() error {
 	if err := godotenv.Load(".env.local"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("load .env.local: %w", err)
 	}
+	if err := logger.InitFromEnv(); err != nil {
+		return fmt.Errorf("configure logger: %w", err)
+	}
+	logger.Get().Info("starting digest run")
 
 	frequency, err := digestFrequencyFromEnv()
 	if err != nil {
@@ -69,10 +74,12 @@ func run() error {
 		return fmt.Errorf("get current product details: %w", err)
 	}
 
+	logger.Get().Info("building user digests")
 	result, err := buildUserDigests(favourites, products, frequency, runDate)
 	if err != nil {
 		return fmt.Errorf("build user digests: %w", err)
 	}
+	logger.Get().Debug("built user digests", "count", len(result))
 
 	queue, err := newNotificationsQueue(ctx, queueARN)
 	if err != nil {
@@ -81,5 +88,6 @@ func run() error {
 	if err := enqueueDigests(ctx, repository, queue, result, runDate); err != nil {
 		return fmt.Errorf("publish user digests: %w", err)
 	}
+	logger.Get().Info("digest run completed", "count", len(result))
 	return nil
 }

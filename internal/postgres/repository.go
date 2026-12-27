@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"furniture-digest-generator/internal/logger"
 	"furniture-digest-generator/internal/store"
 )
 
@@ -50,6 +51,7 @@ func (r *Repository) RecordNotificationScheduled(ctx context.Context, idempotenc
 		return fmt.Errorf("notification idempotency key must decode to 32 bytes, got %d", len(key))
 	}
 
+	logger.Get().Debug("recording notification delivery ledger entry", "notification_type", notificationType)
 	_, err = r.pool.Exec(ctx,
 		`INSERT INTO public.notifications_delivery_ledger
 		     (idempotency_key, user_id, notification_type, scheduled_at)
@@ -81,6 +83,7 @@ func (r *Repository) ListActive(ctx context.Context, frequency string) ([]store.
 	}
 	defer rows.Close()
 
+	logger.Get().Debug("reading active favourites")
 	favourites := make([]store.Favourite, 0)
 	for rows.Next() {
 		var favourite store.Favourite
@@ -95,14 +98,17 @@ func (r *Repository) ListActive(ctx context.Context, frequency string) ([]store.
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate active favourites: %w", err)
 	}
+	logger.Get().Info("loaded active favourites", "count", len(favourites))
 	return favourites, nil
 }
 
 func (r *Repository) GetCurrentByURLs(ctx context.Context, urls []string, historyCutoff time.Time) ([]store.ProductDetails, error) {
 	if len(urls) == 0 {
+		logger.Get().Debug("skipping current product lookup because no URLs were provided")
 		return []store.ProductDetails{}, nil
 	}
 
+	logger.Get().Info("querying current product details", "url_count", len(urls))
 	query := fmt.Sprintf(
 		`SELECT p.url, p.product_title, p.product_price::text, history.last_price,
 		        p.last_inferred_at, p.product_image_url, p.in_stock
@@ -154,6 +160,7 @@ func (r *Repository) GetCurrentByURLs(ctx context.Context, urls []string, histor
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate current product details: %w", err)
 	}
+	logger.Get().Info("loaded current product details", "count", len(products))
 	return products, nil
 }
 
